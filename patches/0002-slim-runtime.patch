@@ -1,0 +1,74 @@
+diff --git a/sdrangel/armv8.ubuntu.Dockerfile b/sdrangel/armv8.ubuntu.Dockerfile
+index cb076ac..bbde7c5 100644
+--- a/sdrangel/armv8.ubuntu.Dockerfile
++++ b/sdrangel/armv8.ubuntu.Dockerfile
+@@ -500,3 +500,69 @@ COPY --chmod=755 start_server.sh /start.sh
+ COPY --chmod=755 restart_server.sh /home/sdr/restart.sh
+ WORKDIR /home/sdr
+ ENTRYPOINT ["/start.sh"]
++
++# ---------------------------------------------------------------------------
++# Slim runtime image (chrisfu/sdrangelsrv-docker patch 0002)
++#
++# The "server" image above carries the source tree, compilers, headers and
++# -dev packages. "runtime" keeps only what sdrangelsrv needs to run: the
++# stripped contents of /opt/install, and the Ubuntu packages providing the
++# libraries that the binaries and plugins link to or load at run time.
++
++# /opt/install without headers, static libraries, CMake/pkg-config files or
++# docs, with every ELF file stripped.
++FROM server AS install_pruned
++RUN rm -rf /opt/install/*/include /opt/install/*/lib/cmake /opt/install/*/lib/pkgconfig \
++           /opt/install/*/share/doc /opt/install/*/share/man \
++    && find /opt/install -name '*.a' -delete \
++    && find /opt/install -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c \
++         'file -b "$1" | grep -q "ELF.*not stripped" && strip --strip-unneeded "$1" || true' _ {} \;
++
++# The Ubuntu packages that provide every shared library linked by sdrangelsrv,
++# its plugins and dependencies, and by the Qt plugins SDRangel loads at run
++# time (audio, positioning, network bearer).
++FROM server AS runtime_packages
++RUN export LD_LIBRARY_PATH=/opt/install/libsdrplay/lib:/opt/install/xtrx-images/lib \
++    && { find /opt/install -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c \
++           'file -b "$1" | grep -q ELF && echo "$1"' _ {} \; ; \
++         ls /usr/lib/aarch64-linux-gnu/qt5/plugins/audio/*.so \
++            /usr/lib/aarch64-linux-gnu/qt5/plugins/position/*.so \
++            /usr/lib/aarch64-linux-gnu/qt5/plugins/bearer/*.so \
++            /usr/lib/aarch64-linux-gnu/libssl.so.3 ; } > /tmp/elf-files \
++    && for f in $(cat /tmp/elf-files); do ldd "$f" 2>/dev/null | awk '/=> \//{print $3}'; done \
++       | sort -u | grep -v '^/opt/install' > /tmp/libs \
++    && for l in $(cat /tmp/libs); do \
++         dpkg -S "$l" 2>/dev/null || dpkg -S "$(readlink -f "$l")" 2>/dev/null \
++           || dpkg -S "/usr${l#/usr}" 2>/dev/null || dpkg -S "${l#/usr}" 2>/dev/null \
++           || { echo "no package for $l" >&2; exit 1; }; \
++       done | grep -v '^diversion ' | cut -d: -f1 | tr ',' '\n' | tr -d ' ' | grep . | sort -u > /tmp/runtime-packages \
++    && cat /tmp/runtime-packages \
++    && wc -l /tmp/runtime-packages
++
++FROM arm64v8/ubuntu:24.04 AS runtime
++ARG uid
++ENV DEBIAN_FRONTEND=noninteractive
++COPY --from=runtime_packages /tmp/runtime-packages /tmp/runtime-packages
++# Runtime libraries, plus the tools the official image offers: sudo (the sdr
++# user is a sudoer), bash and iproute2 (/start.sh), python3, fftwf-wisdom,
++# tzdata, CA certificates for HTTPS downloads, and Qt's run-time plugins.
++RUN apt-get update \
++    && apt-get install -y --no-install-recommends \
++         $(cat /tmp/runtime-packages) \
++         sudo bash iproute2 python3 libfftw3-bin tzdata ca-certificates libnss-mdns \
++         libqt5multimedia5-plugins libqt5positioning5-plugins \
++    && apt-get clean && rm -rf /var/lib/apt/lists/* /tmp/runtime-packages
++# Same user as the full image: ubuntu (uid 1000) renamed to sdr, keeping its
++# groups (adm, dialout, cdrom, floppy, sudo, audio, dip, video, plugdev).
++RUN sed -i -e 's/\(sudo\tALL=(ALL:ALL) \)\(ALL\)/\1NOPASSWD:\2/' /etc/sudoers \
++    && usermod -m -d /home/sdr -l sdr ubuntu \
++    && groupmod --new-name sdr ubuntu
++ENV TZONE=Europe/Paris
++RUN ln -fs /usr/share/zoneinfo/$TZONE /etc/localtime
++COPY --from=install_pruned --chown=sdr /opt/install /opt/install
++COPY --chmod=644 pulse-client.conf /etc/pulse/client.conf
++COPY --chmod=755 start_server.sh /start.sh
++COPY --chmod=755 restart_server.sh /home/sdr/restart.sh
++USER sdr
++WORKDIR /home/sdr
++ENTRYPOINT ["/start.sh"]

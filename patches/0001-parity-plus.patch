@@ -1,0 +1,154 @@
+diff --git a/sdrangel/armv8.ubuntu.Dockerfile b/sdrangel/armv8.ubuntu.Dockerfile
+index 8afa063..cb076ac 100644
+--- a/sdrangel/armv8.ubuntu.Dockerfile
++++ b/sdrangel/armv8.ubuntu.Dockerfile
+@@ -35,6 +35,7 @@ RUN sudo apt-get update && sudo apt-get -y install \
+     autoconf \
+     automake \
+     libtool \
++    ninja-build \
+     libfftw3-dev \
+     libusb-1.0-0-dev \
+     wget \
+@@ -123,11 +124,9 @@ RUN git clone --depth 1 -b v1.1.1 https://github.com/f4exb/cm256cc.git
+ #   LibDAB
+ RUN git clone --depth 1 -b msvc https://github.com/srcejon/dab-cmdline
+ #   MBElib
+-RUN git clone --depth 1 https://github.com/szechyjs/mbelib.git
+ #   SerialDV
+ RUN git clone --depth 1 -b v1.1.4 https://github.com/f4exb/serialDV.git
+ #   DSDcc
+-RUN git clone --depth 1 -b v1.9.3 https://github.com/f4exb/dsdcc.git
+ #   Codec2
+ RUN git clone --depth 1 -b v1.0.3 https://github.com/drowe67/codec2-dev.git codec2
+ #   libsigmf
+@@ -170,9 +169,13 @@ RUN git clone --depth 1 https://github.com/f4exb/images.git xtrx-images \
+     && git submodule update --depth 1 \
+     && cd ..
+ #   UHD
+-RUN git clone --depth 1 -b v4.7.0.0 https://github.com/EttusResearch/uhd.git
+ #   SDRPlay RSP1
+-RUN git clone https://github.com/f4exb/libmirisdr-4.git
++# libmirisdr-6: needed by the SDRplay plugin from SDRangel 8.3.0 (as in sdrangel/Dockerfile)
++RUN git clone --depth 1 -b v1.2.0 https://github.com/BertoldVdb/libmirisdr-6.git
++# mbevocoder and vocoscodec: the DSD demodulator's and DSE modulator's voice codecs, at the
++# versions SDRangel's external/CMakeLists.txt uses
++RUN git clone --depth 1 -b v3.0.0 https://github.com/srcejon/mbevocoder.git
++RUN git clone --depth 1 -b v1 https://github.com/srcejon/vocoscodec.git
+ #   SDRangel
+ ARG sdrangel_tag
+ RUN mkdir sdrangel \
+@@ -212,15 +215,6 @@ RUN cd dab-cmdline/library \
+     && make -j${nb_cores} install
+ 
+ # MBElib
+-FROM base_clones AS mbelib
+-ARG nb_cores
+-WORKDIR /opt/build
+-RUN cd mbelib \
+-    && mkdir build; cd build \
+-    && cmake -Wno-dev -DCMAKE_INSTALL_PREFIX=/opt/install/mbelib .. \
+-    && make -j${nb_cores} install
+-
+-# SerialDV
+ FROM base_clones AS serialdv
+ ARG nb_cores
+ WORKDIR /opt/build
+@@ -230,17 +224,6 @@ RUN cd serialDV \
+     && make -j${nb_cores} install
+ 
+ # DSDcc
+-FROM base_clones AS dsdcc
+-ARG nb_cores
+-COPY --from=mbelib --chown=sdr /opt/install /opt/install
+-COPY --from=serialdv --chown=sdr /opt/install /opt/install
+-WORKDIR /opt/build
+-RUN cd dsdcc \
+-    && mkdir build; cd build \
+-    && cmake -Wno-dev -DCMAKE_INSTALL_PREFIX=/opt/install/dsdcc -DUSE_MBELIB=ON -DLIBMBE_INCLUDE_DIR=/opt/install/mbelib/include -DLIBMBE_LIBRARY=/opt/install/mbelib/lib/libmbe.so -DLIBSERIALDV_INCLUDE_DIR=/opt/install/serialdv/include/serialdv -DLIBSERIALDV_LIBRARY=/opt/install/serialdv/lib/libserialdv.so .. \
+-    && make -j${nb_cores} install
+-
+-# Codec2
+ FROM base_clones AS codec2
+ ARG nb_cores
+ WORKDIR /opt/build
+@@ -364,42 +347,38 @@ RUN cd xtrx-images \
+     && make -j${nb_cores} install
+ 
+ # UHD
+-FROM base_clones AS uhd
++FROM base_clones AS libmirisdr
+ ARG nb_cores
+ WORKDIR /opt/build
+-RUN cd uhd/host \
++RUN cd libmirisdr-6 \
+     && mkdir build; cd build \
+-    && cmake -Wno-dev -DCMAKE_INSTALL_PREFIX=/opt/install/uhd \
+-    -DENABLE_PYTHON_API=OFF \
+-    -DENABLE_EXAMPLES=OFF \
+-    -DENABLE_TESTS=OFF \
+-    -DENABLE_E320=OFF \
+-    -DENABLE_E300=OFF \
+-    -DINSTALL_UDEV_RULES=OFF .. \
++    && cmake -Wno-dev -DCMAKE_INSTALL_PREFIX=/opt/install/libmirisdr .. \
+     && make -j${nb_cores} install
+-# Download firmware images for models requiring them at run time (see https://files.ettus.com/manual/page_images.html)
+-RUN /opt/install/uhd/lib/uhd/utils/uhd_images_downloader.py -t usrp1
+-RUN /opt/install/uhd/lib/uhd/utils/uhd_images_downloader.py -t b2xx
+-# RUN /opt/install/uhd/lib/uhd/utils/uhd_images_downloader.py -t e3xx_e310 - too big
+-# RUN /opt/install/uhd/lib/uhd/utils/uhd_images_downloader.py -t e3xx_e320_fpga - too big
+ 
+-# SDRPlay RSP1
+-FROM base_clones AS libmirisdr
++# Create a base image plus dependencies
++FROM base_clones AS mbevocoder
+ ARG nb_cores
+-WORKDIR /opt/build
+-RUN cd libmirisdr-4 \
++RUN cd mbevocoder \
+     && mkdir build; cd build \
+-    && cmake -Wno-dev -DCMAKE_INSTALL_PREFIX=/opt/install/libmirisdr .. \
++    && cmake -Wno-dev -DCMAKE_BUILD_TYPE=Release -DMBEVOCODER_BUILD_TOOLS=OFF -DMBEVOCODER_BUILD_TESTS=OFF \
++       -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/opt/install/mbevocoder .. \
++    && make -j${nb_cores} install
++
++FROM base_clones AS vocoscodec
++ARG nb_cores
++RUN cd vocoscodec \
++    && mkdir build; cd build \
++    && cmake -Wno-dev -DCMAKE_BUILD_TYPE=Release -DVOCOSCODEC_BUILD_RUNTIME=ON \
++       -DVOCOSCODEC_BUILD_TESTS=OFF -DVOCOSCODEC_BUILD_TOOLS=OFF \
++       -DVOCOSCODEC_RUNTIME_MODEL_DIR=/opt/install/vocoscodec/share/vocoscodec/model \
++       -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/opt/install/vocoscodec .. \
+     && make -j${nb_cores} install
+ 
+-# Create a base image plus dependencies
+ FROM base AS base_deps
+ COPY --from=aptdec --chown=sdr /opt/install /opt/install
+ COPY --from=cm256cc --chown=sdr /opt/install /opt/install
+ COPY --from=libdab --chown=sdr /opt/install /opt/install
+-COPY --from=mbelib --chown=sdr /opt/install /opt/install
+ COPY --from=serialdv --chown=sdr /opt/install /opt/install
+-COPY --from=dsdcc --chown=sdr /opt/install /opt/install
+ COPY --from=codec2 --chown=sdr /opt/install /opt/install
+ COPY --from=libsigmf --chown=sdr /opt/install /opt/install
+ COPY --from=sgp4 --chown=sdr /opt/install /opt/install
+@@ -414,7 +393,8 @@ COPY --from=airspyhf --chown=sdr /opt/install /opt/install
+ COPY --from=perseus --chown=sdr /opt/install /opt/install
+ COPY --from=xtrx --chown=sdr /opt/install /opt/install
+ COPY --from=libmirisdr --chown=sdr /opt/install /opt/install
+-COPY --from=uhd --chown=sdr /opt/install /opt/install
++COPY --from=mbevocoder --chown=sdr /opt/install /opt/install
++COPY --from=vocoscodec --chown=sdr /opt/install /opt/install
+ # This is to allow sharing pulseaudio with the host
+ COPY --chmod=644 pulse-client.conf /etc/pulse/client.conf
+ 
+@@ -510,6 +490,8 @@ RUN cmake -Wno-dev -DDEBUG_OUTPUT=ON -DBUILD_TYPE=RELEASE -DRX_SAMPLE_24BIT=${rx
+     -DPERSEUS_DIR=/opt/install/libperseus \
+     -DXTRX_DIR=/opt/install/xtrx-images \
+     -DSOAPYSDR_DIR=/opt/install/SoapySDR \
++    -DMBEVOCODER_DIR=/opt/install/mbevocoder \
++    -DVOCOSCODEC_DIR=/opt/install/vocoscodec \
+     -DCMAKE_INSTALL_PREFIX=/opt/install/sdrangel .. \
+     && make -j${nb_cores} install
+ COPY --from=bladerf --chown=sdr /opt/install/libbladeRF/fpga /opt/install/sdrangel
