@@ -1,5 +1,5 @@
 diff --git a/sdrangel/armv8.ubuntu.Dockerfile b/sdrangel/armv8.ubuntu.Dockerfile
-index 8afa063..cb076ac 100644
+index 8afa063..841f1db 100644
 --- a/sdrangel/armv8.ubuntu.Dockerfile
 +++ b/sdrangel/armv8.ubuntu.Dockerfile
 @@ -35,6 +35,7 @@ RUN sudo apt-get update && sudo apt-get -y install \
@@ -72,6 +72,15 @@ index 8afa063..cb076ac 100644
  FROM base_clones AS codec2
  ARG nb_cores
  WORKDIR /opt/build
+@@ -331,7 +314,7 @@ RUN cd hackrf/host \
+ FROM base_clones as limesdr
+ ARG nb_cores
+ RUN cd /opt/build/LimeSuite/builddir \
+-    && cmake -Wno-dev -DCMAKE_INSTALL_PREFIX=/opt/install/LimeSuite .. \
++    && cmake -Wno-dev -DENABLE_SIMD_FLAGS=none -DCMAKE_INSTALL_PREFIX=/opt/install/LimeSuite .. \
+     && make -j${nb_cores} install
+ 
+ # Airspy HF
 @@ -364,42 +347,38 @@ RUN cd xtrx-images \
      && make -j${nb_cores} install
  
@@ -143,12 +152,13 @@ index 8afa063..cb076ac 100644
  # This is to allow sharing pulseaudio with the host
  COPY --chmod=644 pulse-client.conf /etc/pulse/client.conf
  
-@@ -510,6 +490,8 @@ RUN cmake -Wno-dev -DDEBUG_OUTPUT=ON -DBUILD_TYPE=RELEASE -DRX_SAMPLE_24BIT=${rx
+@@ -510,6 +490,9 @@ RUN cmake -Wno-dev -DDEBUG_OUTPUT=ON -DBUILD_TYPE=RELEASE -DRX_SAMPLE_24BIT=${rx
      -DPERSEUS_DIR=/opt/install/libperseus \
      -DXTRX_DIR=/opt/install/xtrx-images \
      -DSOAPYSDR_DIR=/opt/install/SoapySDR \
 +    -DMBEVOCODER_DIR=/opt/install/mbevocoder \
 +    -DVOCOSCODEC_DIR=/opt/install/vocoscodec \
++    -DARCH_OPT=armv8-a \
      -DCMAKE_INSTALL_PREFIX=/opt/install/sdrangel .. \
      && make -j${nb_cores} install
  COPY --from=bladerf --chown=sdr /opt/install/libbladeRF/fpga /opt/install/sdrangel

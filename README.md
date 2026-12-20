@@ -42,12 +42,18 @@ contains, as reconstructed from its layer history and installed files:
   - **and** tells SDRangel's build where the two codecs are. The official image
     installs them but SDRangel never finds them, so its DSD demodulator and DSE
     modulator have no software vocoder and Angel61 V1 voice is unavailable.
+  - compiles SDRangel for plain ARMv8-A (`-DARCH_OPT=armv8-a`) and LimeSuite
+    without its CPU-specific flags. The recipe's default, `-march=native`,
+    tunes the binaries to the build host: on GitHub's ARMv9 runners that adds
+    SVE instructions, which crash (SIGILL) on the Cortex-A76/A72 cores of an
+    RK3588 or a Raspberry Pi.
 - [`patches/0002-slim-runtime.patch`](patches/0002-slim-runtime.patch) adds a
   `runtime` stage: a clean `ubuntu:24.04` with only the stripped contents of
   `/opt/install` and the Ubuntu packages that provide the libraries
   sdrangelsrv links to or loads at run time (worked out at build time with
   `ldd`, plus Qt's run-time plugins). The source tree, compilers, headers and
-  `-dev` packages stay behind. The base remains Ubuntu 24.04: it is what
+  `-dev` packages stay behind. The build fails if any binary contains SVE
+  instructions. The base remains Ubuntu 24.04: it is what
   everything is compiled against, so Alpine or distroless would break parity.
 
 Every build is checked before it is pushed:

@@ -1,8 +1,8 @@
 diff --git a/sdrangel/armv8.ubuntu.Dockerfile b/sdrangel/armv8.ubuntu.Dockerfile
-index cb076ac..bbde7c5 100644
+index 841f1db..ce02dd5 100644
 --- a/sdrangel/armv8.ubuntu.Dockerfile
 +++ b/sdrangel/armv8.ubuntu.Dockerfile
-@@ -500,3 +500,69 @@ COPY --chmod=755 start_server.sh /start.sh
+@@ -501,3 +501,77 @@ COPY --chmod=755 start_server.sh /start.sh
  COPY --chmod=755 restart_server.sh /home/sdr/restart.sh
  WORKDIR /home/sdr
  ENTRYPOINT ["/start.sh"]
@@ -23,6 +23,14 @@ index cb076ac..bbde7c5 100644
 +    && find /opt/install -name '*.a' -delete \
 +    && find /opt/install -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c \
 +         'file -b "$1" | grep -q "ELF.*not stripped" && strip --strip-unneeded "$1" || true' _ {} \;
++# Everything must run on plain ARMv8-A cores (Raspberry Pi 4, Cortex-A55/A76).
++# Fail the build if any binary contains SVE instructions, which a -march=native
++# build on an ARMv9 host (e.g. GitHub's arm64 runners) would add.
++RUN find /opt/install -type f \( -name '*.so*' -o -perm -u+x \) -exec sh -c \
++         'file -b "$1" | grep -q ELF || exit 0; \
++          n=$(objdump -d "$1" | grep -cE "ptrue|whilel[ot]|[[:space:]]z[0-9]+\.[bhsdq]"); \
++          [ "$n" -eq 0 ] || echo "$n SVE instructions in $1"' _ {} \; > /tmp/sve \
++    && if [ -s /tmp/sve ]; then cat /tmp/sve; echo "SVE instructions found: build for -march=armv8-a"; exit 1; fi
 +
 +# The Ubuntu packages that provide every shared library linked by sdrangelsrv,
 +# its plugins and dependencies, and by the Qt plugins SDRangel loads at run
