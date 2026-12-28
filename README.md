@@ -25,9 +25,10 @@ uses either.
 | Rx sample size           | 16 bit                       | 16 bit                       |
 | User                     | `sdr` (1000:1000), groups incl. `plugdev` | same              |
 | Entrypoint               | `/start.sh`                  | same                         |
-| Plugins                  | all                          | all (plus those new in 8.3.0) |
+| Plugins                  | all                          | all (plus those new since 8.2.0) |
 | DSD voice (DMR, D-STAR, P25, YSF, NXDN) without an AMBE dongle | no | yes |
 | Angel61 V1 voice         | no                           | yes                          |
+| TETRA demodulator (8.4.0+) | n/a                        | yes                          |
 
 **Parity.** f4exb's ARM recipe is not published, so these images are built from
 the public [sdrangel-docker](https://github.com/f4exb/sdrangel-docker) recipe,
@@ -42,6 +43,9 @@ contains, as reconstructed from its layer history and installed files:
   - **and** tells SDRangel's build where the two codecs are. The official image
     installs them but SDRangel never finds them, so its DSD demodulator and DSE
     modulator have no software vocoder and Angel61 V1 voice is unavailable.
+  - from SDRangel 8.4.0, builds `libtetra` and `OpenACELP`, without which
+    SDRangel skips its TETRA demodulator. They are built the way SDRangel's own
+    bundled-libraries build does it, at the commits that SDRangel release pins;
   - compiles SDRangel for plain ARMv8-A (`-DARCH_OPT=armv8-a`) and LimeSuite
     without its CPU-specific flags. The recipe's default, `-march=native`,
     tunes the binaries to the build host: on GitHub's ARMv9 runners that adds
