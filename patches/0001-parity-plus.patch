@@ -1,5 +1,5 @@
 diff --git a/sdrangel/armv8.ubuntu.Dockerfile b/sdrangel/armv8.ubuntu.Dockerfile
-index 8afa063..841f1db 100644
+index 8afa063..436368e 100644
 --- a/sdrangel/armv8.ubuntu.Dockerfile
 +++ b/sdrangel/armv8.ubuntu.Dockerfile
 @@ -35,6 +35,7 @@ RUN sudo apt-get update && sudo apt-get -y install \
@@ -81,7 +81,7 @@ index 8afa063..841f1db 100644
      && make -j${nb_cores} install
  
  # Airspy HF
-@@ -364,42 +347,38 @@ RUN cd xtrx-images \
+@@ -364,42 +347,63 @@ RUN cd xtrx-images \
      && make -j${nb_cores} install
  
  # UHD
@@ -129,6 +129,31 @@ index 8afa063..841f1db 100644
 +       -DVOCOSCODEC_BUILD_TESTS=OFF -DVOCOSCODEC_BUILD_TOOLS=OFF \
 +       -DVOCOSCODEC_RUNTIME_MODEL_DIR=/opt/install/vocoscodec/share/vocoscodec/model \
 +       -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/opt/install/vocoscodec .. \
++    && make -j${nb_cores} install
++
++# libtetra and OpenACELP: the TETRA demodulator's decoder and speech codec, from
++# SDRangel 8.4.0. Static libraries linked into the plugin, built the way SDRangel's
++# external/CMakeLists.txt builds them, at the commits it pins and with its CMake
++# wrapper for OpenACELP. SDRangel versions that pin neither get neither.
++FROM base_clones AS tetra
++ARG nb_cores
++RUN ext=sdrangel/external/CMakeLists.txt \
++    && tetra_ref=$(sed -n 's/^set(LIBTETRA_TAG "\([0-9a-f]*\)")$/\1/p' $ext) \
++    && acelp_ref=$(sed -n 's/^set(OPENACELP_TAG "\([0-9a-f]*\)")$/\1/p' $ext) \
++    && mkdir -p /opt/install \
++    && if [ -z "$tetra_ref" ] || [ -z "$acelp_ref" ]; then echo "This SDRangel pins no TETRA libraries"; exit 0; fi \
++    && git init -q libtetra && cd libtetra \
++    && git fetch -q --depth 1 https://github.com/sp5wwp/libtetra.git "$tetra_ref" && git checkout -q FETCH_HEAD \
++    && mkdir build && cd build \
++    && cmake -Wno-dev -DCMAKE_BUILD_TYPE=Release -DTETRA_BUILD_TOOLS=OFF -DTETRA_BUILD_TESTS=OFF \
++       -DTETRA_ENABLE_CRYPTO=OFF -DCMAKE_POSITION_INDEPENDENT_CODE=ON \
++       -DCMAKE_INSTALL_LIBDIR=lib -DCMAKE_INSTALL_PREFIX=/opt/install/libtetra .. \
++    && make -j${nb_cores} install \
++    && cd /opt/build && git init -q OpenACELP && cd OpenACELP \
++    && git fetch -q --depth 1 https://github.com/sp5wwp/OpenACELP.git "$acelp_ref" && git checkout -q FETCH_HEAD \
++    && cp /opt/build/sdrangel/external/openacelp/CMakeLists.txt . \
++    && mkdir build && cd build \
++    && cmake -Wno-dev -DCMAKE_BUILD_TYPE=Release -DCMAKE_INSTALL_PREFIX=/opt/install/openacelp .. \
      && make -j${nb_cores} install
  
 -# Create a base image plus dependencies
@@ -142,22 +167,25 @@ index 8afa063..841f1db 100644
  COPY --from=codec2 --chown=sdr /opt/install /opt/install
  COPY --from=libsigmf --chown=sdr /opt/install /opt/install
  COPY --from=sgp4 --chown=sdr /opt/install /opt/install
-@@ -414,7 +393,8 @@ COPY --from=airspyhf --chown=sdr /opt/install /opt/install
+@@ -414,7 +418,9 @@ COPY --from=airspyhf --chown=sdr /opt/install /opt/install
  COPY --from=perseus --chown=sdr /opt/install /opt/install
  COPY --from=xtrx --chown=sdr /opt/install /opt/install
  COPY --from=libmirisdr --chown=sdr /opt/install /opt/install
 -COPY --from=uhd --chown=sdr /opt/install /opt/install
 +COPY --from=mbevocoder --chown=sdr /opt/install /opt/install
 +COPY --from=vocoscodec --chown=sdr /opt/install /opt/install
++COPY --from=tetra --chown=sdr /opt/install /opt/install
  # This is to allow sharing pulseaudio with the host
  COPY --chmod=644 pulse-client.conf /etc/pulse/client.conf
  
-@@ -510,6 +490,9 @@ RUN cmake -Wno-dev -DDEBUG_OUTPUT=ON -DBUILD_TYPE=RELEASE -DRX_SAMPLE_24BIT=${rx
+@@ -510,6 +516,11 @@ RUN cmake -Wno-dev -DDEBUG_OUTPUT=ON -DBUILD_TYPE=RELEASE -DRX_SAMPLE_24BIT=${rx
      -DPERSEUS_DIR=/opt/install/libperseus \
      -DXTRX_DIR=/opt/install/xtrx-images \
      -DSOAPYSDR_DIR=/opt/install/SoapySDR \
 +    -DMBEVOCODER_DIR=/opt/install/mbevocoder \
 +    -DVOCOSCODEC_DIR=/opt/install/vocoscodec \
++    -DLIBTETRA_DIR=/opt/install/libtetra \
++    -DOPENACELP_DIR=/opt/install/openacelp \
 +    -DARCH_OPT=armv8-a \
      -DCMAKE_INSTALL_PREFIX=/opt/install/sdrangel .. \
      && make -j${nb_cores} install
